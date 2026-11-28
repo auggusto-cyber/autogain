@@ -14,6 +14,17 @@ ONDE BAIXAR
 
 INSTALACAO
 ----------
+JEITO FACIL (instalador):
+  1. Feche o REAPER.
+  2. Baixe AutoGainLimiter-Setup.exe e de dois cliques.
+     Se o Windows mostrar "O Windows protegeu o computador":
+     clique em "Mais informacoes" > "Executar assim mesmo"
+     (o instalador nao tem assinatura digital paga).
+  3. Avancar > Instalar > Concluir. Ele ja apaga a versao antiga.
+  4. No REAPER: Options > Preferences > Plug-ins > VST > Re-scan.
+  Para remover: Painel de Controle > Programas > "Auto Gain + Limiter".
+
+JEITO MANUAL (zip):
 1. Baixe o AutoGainLimiter-Windows-x64.zip no PC do som.
 
 2. Botao direito no zip > "Extrair tudo...".
