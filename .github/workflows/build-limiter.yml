@@ -61,12 +61,37 @@ jobs:
           Copy-Item INSTALAR.txt dist\
           Compress-Archive -Path dist\pkg\* -DestinationPath dist\AutoGainLimiter-Windows-x64.zip
 
+      - name: Instalar Inno Setup (gerador do instalador .exe)
+        run: choco install innosetup -y --no-progress
+
+      - name: Gerar instalador .exe
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVer=1.2.1 installer\AutoGainLimiter.iss
+          if ($LASTEXITCODE -ne 0) { Write-Error "ISCC falhou"; exit 1 }
+          if (-not (Test-Path dist\AutoGainLimiter-Setup.exe)) { Write-Error "instalador nao gerado"; exit 1 }
+
+      - name: Teste 4 - instalar e desinstalar (silencioso)
+        shell: pwsh
+        run: |
+          $dest = "$env:CommonProgramFiles\VST3\Auto Gain + Limiter.vst3"
+          $p = Start-Process -FilePath dist\AutoGainLimiter-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "instalacao falhou ($($p.ExitCode))"; exit 1 }
+          if (-not (Test-Path "$dest\Contents\x86_64-win")) { Write-Error "plugin nao foi copiado para $dest"; exit 1 }
+          Write-Host "instalado em $dest"
+          $un = "$env:ProgramFiles\Augusto Souza\Auto Gain + Limiter\unins000.exe"
+          $u = Start-Process -FilePath $un -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          Start-Sleep -Seconds 3
+          if (Test-Path $dest) { Write-Error "desinstalador nao removeu o plugin"; exit 1 }
+          Write-Host "instalar/desinstalar: OK"
+
       - name: Guardar pacote (Actions)
         uses: actions/upload-artifact@v4
         with:
           name: AutoGainLimiter-Windows-x64
           path: |
             limiter/dist/AutoGainLimiter-Windows-x64.zip
+            limiter/dist/AutoGainLimiter-Setup.exe
             limiter/pluginval-logs/
           if-no-files-found: error
 
@@ -77,12 +102,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "agl-v1.2.1"
-          $notes = "Auto Gain + Limiter by Augusto Souza - build automatico de ${{ github.sha }}. Testes: motores OK + Auto Gain OK + pluginval nivel 5 OK."
+          $notes = "Auto Gain + Limiter by Augusto Souza - build automatico de ${{ github.sha }}. Instale com AutoGainLimiter-Setup.exe (duplo clique). Testes: motores OK + Auto Gain OK + processador OK + pluginval nivel 5 OK + instalador OK."
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
             # --latest=false: o link 'releases/latest' continua sendo o Auto Gain v1.0
-            gh release create $tag dist\AutoGainLimiter-Windows-x64.zip dist\INSTALAR.txt --title "Auto Gain + Limiter v1.2.1" --notes "$notes" --latest=false
+            gh release create $tag dist\AutoGainLimiter-Setup.exe dist\AutoGainLimiter-Windows-x64.zip dist\INSTALAR.txt --title "Auto Gain + Limiter v1.2.1" --notes "$notes" --latest=false
           } else {
-            gh release upload $tag dist\AutoGainLimiter-Windows-x64.zip dist\INSTALAR.txt --clobber
+            gh release upload $tag dist\AutoGainLimiter-Setup.exe dist\AutoGainLimiter-Windows-x64.zip dist\INSTALAR.txt --clobber
             gh release edit $tag --notes "$notes"
           }
