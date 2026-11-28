@@ -172,6 +172,7 @@ void AGLProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("uiTab", uiTab.load(), nullptr);
+    state.setProperty ("uiZoom", uiZoom.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -183,6 +184,7 @@ void AGLProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto state = juce::ValueTree::fromXml (*xml);
             uiTab.store ((int) state.getProperty ("uiTab", 0));
+            uiZoom.store ((int) state.getProperty ("uiZoom", 100));
             apvts.replaceState (state);
         }
 }

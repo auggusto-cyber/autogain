@@ -459,7 +459,15 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
     };
     discardButton.onClick = [this] { proc.analyzer.cancel(); result = {}; applied = false; };
 
+    // Tamanho da janela (zoom)
+    for (int z : { 75, 90, 100, 110, 125, 150 })
+        zoomBox.addItem (String (z) + "%", z);
+    zoomBox.setTooltip ("Tamanho da janela");
+    zoomBox.onChange = [this] { applyZoom (zoomBox.getSelectedId()); };
+    addAndMakeVisible (zoomBox);
+
     setTab (jlimit (0, 2, proc.uiTab.load()));
+    applyZoom (proc.uiZoom.load());
     startTimerHz (30);
 }
 
@@ -479,6 +487,30 @@ void AGLEditor::setParam (const String& id, float value)
         p->setValueNotifyingHost (p->convertTo0to1 (value));
         p->endChangeGesture();
     }
+}
+
+void AGLEditor::setScaleFactor (float newScale)
+{
+    hostScale = newScale;
+    AudioProcessorEditor::setScaleFactor (hostScale * userZoom);
+}
+
+void AGLEditor::applyZoom (int percent)
+{
+    static const int steps[] = { 75, 90, 100, 110, 125, 150 };
+    int z = 100;
+    for (int s : steps)
+        if (std::abs (s - percent) < std::abs (z - percent)) z = s;
+
+    proc.uiZoom.store (z);
+    zoomBox.setSelectedId (z, dontSendNotification);
+    userZoom = (float) z / 100.0f;
+    AudioProcessorEditor::setScaleFactor (hostScale * userZoom);
+
+    // avisa a janela do host que o tamanho mudou
+    const int h = getHeight();
+    setSize (W, h + 1);
+    setSize (W, h);
 }
 
 int AGLEditor::heightForTab (int tab) const { return tab == 2 ? 826 : 734; }
@@ -574,6 +606,7 @@ void AGLEditor::resized()
     simButton.setBounds   (186, 76, 124, 30);
     holdButton.setBounds  (318, 76, 60, 30);
     powerButton.setBounds (386, 76, 62, 30);
+    zoomBox.setBounds (W - M - 96, 76, 96, 30);
 
     const int tw = (W - 2 * M - 8) / 3;
     for (int i = 0; i < 3; ++i)
@@ -668,6 +701,9 @@ void AGLEditor::paintHeader (Graphics& g)
     text (g, l1, { (int) lx, 76, 80, 30 }, Pal::grey, lf); lx += textWidth (lf, l1) + 6.0f;
     text (g, l2, { (int) lx, 76, 80, 30 }, Pal::white, lb); lx += textWidth (lb, l2) + 6.0f;
     text (g, l3, { (int) lx, 76, 80, 30 }, Pal::dim, lf);
+
+    // tamanho da janela
+    text (g, "Tamanho", { W - M - 96 - 70, 76, 62, 30 }, Pal::grey, lf, Justification::centredRight);
 
     // abas (fundo)
     auto tabs = Rectangle<float> ((float) M, 120.0f, (float) (W - 2 * M), 44.0f);

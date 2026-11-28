@@ -4,8 +4,8 @@ Um plugin VST3 so com a cadeia **Entrada → Auto Gain → Limiter → Saida**, 
 
 ## Baixar
 
-- **Pagina de download:** [Release agl-v1.1.0](../../../releases/tag/agl-v1.1.0)
-- **Plugin (Windows 64 bits):** [AutoGainLimiter-Windows-x64.zip](../../../releases/download/agl-v1.1.0/AutoGainLimiter-Windows-x64.zip)
+- **Pagina de download:** [Release agl-v1.1.1](../../../releases/tag/agl-v1.1.1)
+- **Plugin (Windows 64 bits):** [AutoGainLimiter-Windows-x64.zip](../../../releases/download/agl-v1.1.1/AutoGainLimiter-Windows-x64.zip)
 - **Instalacao:** [INSTALAR.txt](INSTALAR.txt)
 
 ## Latencia (medida)

@@ -61,6 +61,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void setScaleFactor (float newScale) override;   // escala do host (DPI) x zoom do usuario
 
     // usados pela pre-visualizacao / testes
     void showTab (int tab)    { setTab (tab); }
@@ -69,6 +70,7 @@ public:
 private:
     void timerCallback() override;
     void setTab (int tab);
+    void applyZoom (int percent);
     void setParam (const juce::String& id, float value);
 
     void paintHeader (juce::Graphics&);
@@ -120,6 +122,8 @@ private:
     std::unique_ptr<ComboAtt>  detectionAtt, responseAtt, lookaheadAtt;
 
     int currentTab = 0;
+    float hostScale = 1.0f, userZoom = 1.0f;
+    juce::ComboBox zoomBox;
     float lastThreshold = 0.0f;
     std::array<float, 150> grHistory {};   // 5 s a 30 Hz
     int grHead = 0;

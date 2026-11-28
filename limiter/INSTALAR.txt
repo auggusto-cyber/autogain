@@ -1,10 +1,10 @@
 =====================================================
-  AUTO GAIN + LIMITER by Augusto Souza  -  v1.1.0  (VST3, Windows 64 bits)
+  AUTO GAIN + LIMITER by Augusto Souza  -  v1.1.1  (VST3, Windows 64 bits)
   Cadeia: Entrada -> Auto Gain -> Limiter -> Saida
 =====================================================
 
 ONDE BAIXAR
-  https://github.com/auggusto-cyber/autogain/releases/tag/agl-v1.1.0
+  https://github.com/auggusto-cyber/autogain/releases/tag/agl-v1.1.1
   Arquivo: AutoGainLimiter-Windows-x64.zip
   (o repositorio e privado: entre com a conta auggusto-cyber)
 
@@ -51,6 +51,8 @@ A CADEIA (topo da janela)
                        para ver o plugin funcionando sem microfone.
                        ATENCAO: desligue antes do culto! (sempre abre desligado)
   Latencia ........... mostra o atraso atual do plugin
+  Tamanho ............ tamanho da janela: 75%, 90%, 100%, 110%, 125% ou 150%
+                       (fica salvo no projeto)
 
 
 1. AUTO GAIN

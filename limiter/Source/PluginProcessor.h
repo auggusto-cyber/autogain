@@ -42,6 +42,7 @@ public:
     LimiterEngine  lim;
     Analyzer       analyzer;
     std::atomic<int> uiTab { 0 };
+    std::atomic<int> uiZoom { 100 };   // tamanho da janela em %
 
     // "Simular Audio": troca a entrada por um sinal de teste (fala com pausas e golpes).
     // Nao e salvo na sessao: sempre comeca desligado.
