@@ -161,9 +161,16 @@ public:
 
             // ---- 6. saida atrasada ----
             const long long rd = pos - (L + D);
+            const long long rdOld = pos - xfadeOldTotal;
+            const float xa = xfadeLeft > 0 ? 1.0f - (float) xfadeLeft / (float) xfadeLen : 1.0f;   // 0 -> 1
             for (int c = 0; c < numCh; ++c)
             {
-                const float xd = rd >= 0 ? delay[(size_t) c][(size_t) (rd % cap)] : 0.0f;
+                float xd = rd >= 0 ? delay[(size_t) c][(size_t) (rd % cap)] : 0.0f;
+                if (xfadeLeft > 0)
+                {
+                    const float xo = rdOld >= 0 ? delay[(size_t) c][(size_t) (rdOld % cap)] : 0.0f;
+                    xd = xa * xd + (1.0f - xa) * xo;
+                }
                 float y = xd;
                 if (p.active)
                 {
@@ -175,6 +182,7 @@ public:
                 outPkCh[c] = std::max (outPkCh[c], std::abs (y));
             }
             blockMinGain = std::min (blockMinGain, p.active ? g : 1.0f);
+            if (xfadeLeft > 0) --xfadeLeft;
         }
 
         const float gr = toDb (blockMinGain);
@@ -198,22 +206,36 @@ private:
 
     void configure (int la, bool tp)
     {
+        // troca ao vivo (lookahead / true peak): mantem a linha de atraso e faz crossfade de 5 ms
+        // entre a leitura antiga e a nova, para nao estalar
+        const bool live = configured;
+        const int oldTotal = L + D;
         curLookahead = la;
         curTruePeak  = tp;
         L = (int) std::lround (lookaheadMs[la] * 0.001 * sr);
         D = (tp && L > 0) ? tpDelay : 0;
-        for (auto& d : delay) std::fill (d.begin(), d.end(), 0.0f);
-        for (auto& h : tpHist) std::fill (h.begin(), h.end(), 0.0f);
+        if (live && oldTotal != L + D)
+        {
+            xfadeOldTotal = oldTotal;
+            xfadeLen  = std::max (1, (int) std::lround (0.005 * sr));
+            xfadeLeft = xfadeLen;
+        }
+        if (! live)
+        {
+            for (auto& d : delay) std::fill (d.begin(), d.end(), 0.0f);
+            for (auto& h : tpHist) std::fill (h.begin(), h.end(), 0.0f);
+            tpHead[0] = tpHead[1] = 0;
+            tpPrevSeg[0] = tpPrevSeg[1] = 0.0f;
+            pos = 0;
+            xfadeLeft = 0;
+        }
         std::fill (boxRing.begin(), boxRing.end(), 1.0);
         boxSum = (double) (L + 1);
         dqHead = 0; dqCount = 0;
         env = 1.0f;
-        tpHead[0] = tpHead[1] = 0;
-        tpPrevSeg[0] = tpPrevSeg[1] = 0.0f;
         grAvgDb = 0.0f;
         grAvgCoef = std::exp (-1.0f / (0.4f * (float) sr));   // memoria de ~400 ms
         relCoef = std::exp (-1.0f / (0.1f * (float) sr));
-        pos = 0;
         configured = true;
     }
 
@@ -246,6 +268,7 @@ private:
     int curLookahead = -1;
     bool curTruePeak = false, configured = false;
     long long pos = 0;
+    int xfadeLeft = 0, xfadeLen = 1, xfadeOldTotal = 0;   // crossfade da troca de lookahead
 
     std::vector<float> delay[maxChannels];
 

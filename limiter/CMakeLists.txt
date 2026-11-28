@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AutoGainLimiter VERSION 1.2.0)
+project(AutoGainLimiter VERSION 1.2.1)
 
 # Auto Gain + Limiter by Augusto Souza
 # Pasta autogain/limiter: usa o motor do Auto Gain (../Source) e a fonte Inter (../Fonts)
@@ -20,7 +20,7 @@ FetchContent_MakeAvailable(JUCE)
 set(AG_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 juce_add_plugin(AutoGainLimiter
-    VERSION                   1.2.0
+    VERSION                   1.2.1
     COMPANY_NAME              "Augusto Souza"
     PLUGIN_MANUFACTURER_CODE  Augs
     PLUGIN_CODE               AgLm
@@ -74,4 +74,16 @@ if(AGL_BUILD_TESTS)
     if(MSVC)
         target_compile_options(LimiterTest PRIVATE /utf-8)
     endif()
+
+    # processador inteiro (como o REAPER usa): zero alocacao, bypass, troca de lookahead
+    juce_add_console_app(ProcessorTest PRODUCT_NAME "ProcessorTest")
+    target_sources(ProcessorTest PRIVATE Tests/ProcessorTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+    target_include_directories(ProcessorTest PRIVATE Source ${AG_ROOT}/Source)
+    target_compile_definitions(ProcessorTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
+        JucePlugin_Name="Auto Gain + Limiter")
+    if(MSVC)
+        target_compile_options(ProcessorTest PRIVATE /utf-8)
+    endif()
+    target_link_libraries(ProcessorTest PRIVATE AGLFonts juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()

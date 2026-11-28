@@ -9,12 +9,38 @@ AGLProcessor::AGLProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "AutoGainLimiter", createLayout())
 {
+    auto get = [this] (const char* id)
+    {
+        auto* p = apvts.getRawParameterValue (id);
+        jassert (p != nullptr);
+        return p;
+    };
+    rp.active = get ("active");       rp.agOn = get ("agOn");           rp.target = get ("target");
+    rp.detection = get ("detection"); rp.response = get ("response");   rp.maxBoost = get ("maxBoost");
+    rp.maxCut = get ("maxCut");       rp.gate = get ("gate");           rp.hold = get ("hold");
+    rp.limOn = get ("limOn");         rp.threshold = get ("threshold"); rp.ceiling = get ("ceiling");
+    rp.release = get ("release");     rp.autoRelease = get ("autoRelease"); rp.lookahead = get ("lookahead");
+    rp.truePeak = get ("truePeak");   rp.outLevel = get ("outLevel");   rp.outLock = get ("outLock");
+    rp.limDrive = get ("limDrive");
+
+    apvts.addParameterListener ("lookahead", this);
+    apvts.addParameterListener ("truePeak", this);
     startTimerHz (10);
+}
+
+
+void AGLProcessor::parameterChanged (const juce::String&, float)
+{
+    // na thread da interface: avisa o REAPER na hora; vindo do audio (automacao), o timer avisa
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        timerCallback();
 }
 
 AGLProcessor::~AGLProcessor()
 {
     stopTimer();
+    apvts.removeParameterListener ("lookahead", this);
+    apvts.removeParameterListener ("truePeak", this);
 }
 
 APVTS::ParameterLayout AGLProcessor::createLayout()
@@ -83,20 +109,21 @@ bool AGLProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 AutoGainParams AGLProcessor::agParams() const
 {
     AutoGainParams p;
-    p.target    = param ("target");
-    p.detection = (int) param ("detection");
-    p.response  = (int) param ("response");
-    p.maxBoost  = param ("maxBoost");
-    p.maxCut    = param ("maxCut");
-    p.gate      = param ("gate");
-    p.ceiling   = param ("ceiling");          // Pico + RMS usa o teto do Limiter
-    p.active    = param ("active") > 0.5f && param ("agOn") > 0.5f;
-    p.hold      = param ("hold") > 0.5f;
+    p.target    = rp.target->load();
+    p.detection = (int) rp.detection->load();
+    p.response  = (int) rp.response->load();
+    p.maxBoost  = rp.maxBoost->load();
+    p.maxCut    = rp.maxCut->load();
+    p.gate      = rp.gate->load();
+    p.ceiling   = rp.ceiling->load();         // Pico + RMS usa o teto do Limiter
+    p.active    = rp.active->load() > 0.5f && rp.agOn->load() > 0.5f;
+    p.hold      = rp.hold->load() > 0.5f;
     p.peakProtection = false;                 // quem cuida do teto e o Limiter
-    if (param ("outLock") > 0.5f)             // Saida travada: pico de saida = outLevel
+    if (rp.outLock->load() > 0.5f)            // Saida travada: pico de saida = outLevel
     {
-        p.target    = std::min (0.0f, param ("outLevel") + param ("limDrive"));   // picos chegam X dB acima
-        p.ceiling   = param ("outLevel");
+        const float out = rp.outLevel->load();
+        p.target    = std::min (0.0f, out + rp.limDrive->load());   // picos chegam X dB acima
+        p.ceiling   = out;
         p.detection = 3;                      // Pico suave (o que o medidor do REAPER mostra, sem bombear)
     }
     return p;
@@ -105,21 +132,32 @@ AutoGainParams AGLProcessor::agParams() const
 LimiterParams AGLProcessor::limParams() const
 {
     LimiterParams p;
-    p.threshold   = param ("threshold");
-    p.ceiling     = param ("ceiling");
-    p.releaseMs   = param ("release");
-    p.autoRelease = param ("autoRelease") > 0.5f;
-    p.lookahead   = (int) param ("lookahead");
-    p.truePeak    = param ("truePeak") > 0.5f;
-    p.active      = param ("active") > 0.5f && param ("limOn") > 0.5f;
-    if (param ("outLock") > 0.5f)
-        p.threshold = p.ceiling = param ("outLevel");
+    p.threshold   = rp.threshold->load();
+    p.ceiling     = rp.ceiling->load();
+    p.releaseMs   = rp.release->load();
+    p.autoRelease = rp.autoRelease->load() > 0.5f;
+    p.lookahead   = (int) rp.lookahead->load();
+    p.truePeak    = rp.truePeak->load() > 0.5f;
+    p.active      = rp.active->load() > 0.5f && rp.limOn->load() > 0.5f;
+    if (rp.outLock->load() > 0.5f)
+        p.threshold = p.ceiling = rp.outLevel->load();
     return p;
 }
 
 void AGLProcessor::setCurrentProgram (int i)
 {
     i = juce::jlimit (0, numPresets - 1, i);
+    // o host pode chamar isto fora da thread da interface: nesse caso so anota o pedido
+    if (! juce::MessageManager::existsAndIsCurrentThread())
+    {
+        pendingPreset.store (i);
+        return;
+    }
+    applyPreset (i);
+}
+
+void AGLProcessor::applyPreset (int i)
+{
     currentPreset = i;
 
     auto set = [this] (const char* id, float v)
@@ -130,8 +168,8 @@ void AGLProcessor::setCurrentProgram (int i)
 
     // tudo no padrao primeiro
     for (auto* p : getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            rp->setValueNotifyingHost (rp->getDefaultValue());
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            ranged->setValueNotifyingHost (ranged->getDefaultValue());
 
     if (i == 1)   // Voz ao vivo: pico de saida -12 no REAPER, Limiter tira 3 dB
     {
@@ -168,6 +206,10 @@ void AGLProcessor::prepareToPlay (double sampleRate, int)
 
 void AGLProcessor::timerCallback()
 {
+    const int pp = pendingPreset.exchange (-1);
+    if (pp >= 0)
+        applyPreset (pp);
+
     const int wanted = wantedLatency();
     if (wanted != getLatencySamples())
         setLatencySamples (wanted);
@@ -191,6 +233,22 @@ void AGLProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     analyzer.process (buffer.getArrayOfReadPointers(), numIn, n);   // leitura na entrada
     ag.process (data, numIn, n, agParams());                        // 1. Auto Gain
     lim.process (data, numIn, n, limParams());                      // 2. Limiter
+}
+
+// Bypass do host: passa o som limpo, mas pela MESMA linha de atraso (latencia igual a informada)
+void AGLProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int numIn = getTotalNumInputChannels();
+    const int n     = buffer.getNumSamples();
+    for (int ch = numIn; ch < getTotalNumOutputChannels(); ++ch)
+        buffer.clear (ch, 0, n);
+    if (numIn <= 0 || n <= 0)
+        return;
+
+    LimiterParams p = limParams();
+    p.active = false;                                                // sem limitar, so o atraso
+    lim.process (buffer.getArrayOfWritePointers(), numIn, n, p);
 }
 
 void AGLProcessor::fillSimulation (juce::AudioBuffer<float>& buffer, int numCh, int n)

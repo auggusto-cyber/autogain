@@ -32,6 +32,13 @@ public:
 
     void prepare (double sampleRate)
     {
+        // taxa nova no meio de uma leitura: as contas antigas nao valem mais, cancela
+        if (state.load() == running)
+        {
+            startRequested.store (false);
+            state.store (idle);
+            progress.store (0.0f);
+        }
         sr = sampleRate > 0.0 ? sampleRate : 48000.0;
         win = std::max (1, (int) std::lround (sr * 0.1));
         designKWeighting();

@@ -1,10 +1,10 @@
 =====================================================
-  AUTO GAIN + LIMITER by Augusto Souza  -  v1.2.0  (VST3, Windows 64 bits)
+  AUTO GAIN + LIMITER by Augusto Souza  -  v1.2.1  (VST3, Windows 64 bits)
   Cadeia: Entrada -> Auto Gain -> Limiter -> Saida
 =====================================================
 
 ONDE BAIXAR
-  https://github.com/auggusto-cyber/autogain/releases/tag/agl-v1.2.0
+  https://github.com/auggusto-cyber/autogain/releases/tag/agl-v1.2.1
   Arquivo: AutoGainLimiter-Windows-x64.zip
   (o repositorio e privado: entre com a conta auggusto-cyber)
 
