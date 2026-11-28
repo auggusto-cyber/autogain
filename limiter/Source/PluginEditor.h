@@ -124,6 +124,13 @@ private:
     int currentTab = 0;
     float hostScale = 1.0f, userZoom = 1.0f;
     juce::ComboBox zoomBox;
+    juce::Slider outField, driveKnob;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveKnobAtt;
+    juce::TextButton outLockButton { "TRAVADA" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> outLockAtt;
+    void syncOutput();
+    bool locked() const;
     float lastThreshold = 0.0f;
     std::array<float, 150> grHistory {};   // 5 s a 30 Hz
     int grHead = 0;

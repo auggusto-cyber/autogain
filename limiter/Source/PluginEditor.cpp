@@ -191,8 +191,11 @@ void AGLLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h, 
         auto r = Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (0.5f);
         g.setColour (Pal::field); g.fillRoundedRectangle (r, 7.0f);
         g.setColour (Pal::line2); g.drawRoundedRectangle (r, 7.0f, 1.0f);
-        text (g, String ((int) std::round (s.getValue())), r.toNearestInt().withTrimmedLeft (12).withTrimmedBottom (4), Pal::white, mono (15.0f, true));
-        text (g, "ms", r.toNearestInt().withTrimmedRight (12).withTrimmedBottom (4), Pal::grey, mono (11.0f), Justification::centredRight);
+        const String unit = s.getProperties().getWithDefault ("unit", "ms").toString();
+        const int dec = (int) s.getProperties().getWithDefault ("decimals", 0);
+        text (g, dec > 0 ? String (s.getValue(), dec) : String ((int) std::round (s.getValue())),
+              r.toNearestInt().withTrimmedLeft (12).withTrimmedBottom (4), Pal::white, mono (15.0f, true));
+        text (g, unit, r.toNearestInt().withTrimmedRight (12).withTrimmedBottom (4), Pal::grey, mono (11.0f), Justification::centredRight);
         auto bar = Rectangle<float> (r.getX() + 10.0f, r.getBottom() - 7.0f, r.getWidth() - 20.0f, 3.0f);
         g.setColour (Pal::track); g.fillRoundedRectangle (bar, 1.5f);
         g.setColour (acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * pos), 1.5f);
@@ -348,6 +351,8 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
     knob (targetKnob,    "target",    "cyan",  -18.0, targetKnobAtt);
     knob (thresholdKnob, "threshold", "pink",  -1.0,  thresholdKnobAtt);
     knob (ceilingKnob,   "ceiling",   "amber", -1.0,  ceilingKnobAtt);
+    knob (driveKnob,     "limDrive",  "pink",   3.0,  driveKnobAtt);
+    driveKnob.onValueChange = [this] { syncOutput(); };
 
     // ---- Avancado: Auto Gain ----
     targetSlider.setSliderStyle (Slider::LinearHorizontal);
@@ -368,7 +373,7 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
     thin (boostSlider, "maxBoost", "green",  12.0, boostAtt);
     thin (cutSlider,   "maxCut",   "cyan",   24.0, cutAtt);
 
-    detectionBox.addItemList ({ "Pico", "RMS", "Pico + RMS" }, 1);
+    detectionBox.addItemList ({ "Pico", "RMS", "Pico + RMS", "Pico suave" }, 1);
     responseBox.addItemList ({ "Lenta (ao vivo)", TXT ("Media"), TXT ("Rapida") }, 1);
     addChildComponent (detectionBox);
     addChildComponent (responseBox);
@@ -393,7 +398,7 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
     {
         const float now = (float) s.getValue();
         if (proc.param ("link") > 0.5f && std::abs (now - lastThreshold) > 1.0e-4f)
-            setParam ("ceiling", jlimit (-12.0f, 0.0f, proc.param ("ceiling") + (now - lastThreshold)));
+            setParam ("ceiling", jlimit (-30.0f, 0.0f, proc.param ("ceiling") + (now - lastThreshold)));
         lastThreshold = now;
     };
     thresholdSlider.onValueChange = [this, onThreshold] { onThreshold (thresholdSlider); };
@@ -449,15 +454,31 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
         if (! result.valid) return;
         const auto s = makeSuggestion();
         setParam ("gate", s.gate);
-        setParam ("threshold", s.threshold);
+        if (! locked()) setParam ("threshold", s.threshold);
         setParam ("autoRelease", 1.0f);
-        if (s.truePeak)       setParam ("truePeak", 1.0f);
+        if (s.truePeak && ! locked()) setParam ("truePeak", 1.0f);
         if (s.raiseLookahead) setParam ("lookahead", 1.0f);
         if (proc.param ("agOn") > 0.5f) proc.ag.jumpGainTo (s.agGain);
         lastThreshold = s.threshold;
         applied = true;
     };
     discardButton.onClick = [this] { proc.analyzer.cancel(); result = {}; applied = false; };
+
+    // Saida no REAPER (um lugar so)
+    outField.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
+    outField.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+    outField.getProperties().set ("unit", "dB");
+    outField.getProperties().set ("decimals", 1);
+    setup (outField, "field", "green");
+    outAtt = std::make_unique<SliderAtt> (st, "outLevel", outField);
+    outField.setDoubleClickReturnValue (true, -12.0);
+    outField.setTooltip ("Pico de saida que voce quer ver no medidor do REAPER");
+    outField.onValueChange = [this] { syncOutput(); };
+    setup (outLockButton, "toggle", "green");
+    outLockButton.getProperties().set ("dot", true);
+    outLockButton.setClickingTogglesState (true);
+    outLockAtt = std::make_unique<ButtonAtt> (st, "outLock", outLockButton);
+    outLockButton.onClick = [this] { syncOutput(); };
 
     // Tamanho da janela (zoom)
     for (int z : { 75, 90, 100, 110, 125, 150 })
@@ -468,6 +489,7 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
 
     setTab (jlimit (0, 2, proc.uiTab.load()));
     applyZoom (proc.uiZoom.load());
+    syncOutput();
     startTimerHz (30);
 }
 
@@ -487,6 +509,33 @@ void AGLEditor::setParam (const String& id, float value)
         p->setValueNotifyingHost (p->convertTo0to1 (value));
         p->endChangeGesture();
     }
+}
+
+bool AGLEditor::locked() const { return proc.param ("outLock") > 0.5f; }
+
+// Saida travada: Target, Threshold e Ceiling seguem a Saida, Deteccao em Pico.
+void AGLEditor::syncOutput()
+{
+    const bool lock = locked();
+    if (lock)
+    {
+        const float out = proc.param ("outLevel");
+        const float tgt = jmin (0.0f, out + proc.param ("limDrive"));
+        if (std::abs (proc.param ("target") - tgt) > 1.0e-3f)    setParam ("target", tgt);
+        if (std::abs (proc.param ("threshold") - out) > 1.0e-3f) setParam ("threshold", out);
+        if (std::abs (proc.param ("ceiling") - out) > 1.0e-3f)   setParam ("ceiling", out);
+        if ((int) proc.param ("detection") != 3)                 setParam ("detection", 3.0f);
+        lastThreshold = out;
+    }
+    thresholdKnob.setVisible (currentTab == 0 && ! lock);
+    driveKnob.setVisible (currentTab == 0 && lock);
+    for (auto* c : std::initializer_list<Component*> { &targetKnob, &thresholdKnob, &ceilingKnob, &targetSlider,
+                                                       &thresholdSlider, &ceilingSlider, &detectionBox, &linkButton })
+    {
+        c->setEnabled (! lock);
+        c->setAlpha (lock ? 0.35f : 1.0f);
+    }
+    outLockButton.setButtonText (lock ? "TRAVADA" : "LIVRE");
 }
 
 void AGLEditor::setScaleFactor (float newScale)
@@ -524,6 +573,8 @@ void AGLEditor::setTab (int tab)
     const bool mini = tab == 0, adv = tab == 1, ana = tab == 2;
     for (auto* c : std::initializer_list<Component*> { &targetKnob, &thresholdKnob, &ceilingKnob })
         c->setVisible (mini);
+    thresholdKnob.setVisible (mini && ! locked());
+    driveKnob.setVisible (mini && locked());
     for (auto* c : std::initializer_list<Component*> { &targetSlider, &gateSlider, &boostSlider, &cutSlider, &detectionBox, &responseBox,
                                                        &thresholdSlider, &ceilingSlider, &releaseField, &linkButton, &autoRelButton,
                                                        &truePeakButton, &lookaheadBox })
@@ -547,7 +598,7 @@ AGLEditor::Suggestion AGLEditor::makeSuggestion() const
     const bool agOn = proc.param ("agOn") > 0.5f;
     const int det = (int) proc.param ("detection");
     const float target = proc.param ("target");
-    float want = det == 0 ? target - result.peakDb : target - result.rmsDb;
+    float want = (det == 0 || det == 3) ? target - result.peakDb : target - result.rmsDb;
     if (det == 2) want = jmin (want, proc.param ("ceiling") - result.peakDb);
     s.agGain = agOn ? jlimit (-proc.param ("maxCut"), proc.param ("maxBoost"), want) : 0.0f;
     s.gate   = jlimit (-80.0f, -30.0f, std::round (jmin (result.noiseDb + 6.0f, result.rmsDb - 20.0f)));
@@ -592,6 +643,9 @@ void AGLEditor::timerCallback()
     simButton.setToggleState (proc.simulate.load(), dontSendNotification);
     simButton.setButtonText (simButton.getToggleState() ? TXT ("Simulando...") : TXT ("Simular Audio"));
     autoRelButton.setButtonText (autoRelButton.getToggleState() ? "AUTO" : "MANUAL");
+    if (locked() != ! targetKnob.isEnabled()
+        || (locked() && std::abs (proc.param ("ceiling") - proc.param ("outLevel")) > 1.0e-3f))
+        syncOutput();
     truePeakButton.setButtonText (String ("TRUE PEAK ") + (truePeakButton.getToggleState() ? "ON" : "OFF"));
     repaint();
 }
@@ -607,6 +661,8 @@ void AGLEditor::resized()
     holdButton.setBounds  (318, 76, 60, 30);
     powerButton.setBounds (386, 76, 62, 30);
     zoomBox.setBounds (W - M - 96, 76, 96, 30);
+    outField.setBounds      (598, 76, 96, 30);
+    outLockButton.setBounds (702, 76, 104, 30);
 
     const int tw = (W - 2 * M - 8) / 3;
     for (int i = 0; i < 3; ++i)
@@ -617,6 +673,7 @@ void AGLEditor::resized()
     targetKnob.setBounds    (M + 259 - 66, y0 + 84, 132, 132);
     const int lx = 558;
     thresholdKnob.setBounds (lx + 130 - 60, y0 + 84, 120, 120);
+    driveKnob.setBounds     (lx + 130 - 60, y0 + 84, 120, 120);
     ceilingKnob.setBounds   (lx + 388 - 60, y0 + 84, 120, 120);
 
     // Avancado - Auto Gain (x 24, largura 436)
@@ -702,6 +759,9 @@ void AGLEditor::paintHeader (Graphics& g)
     text (g, l2, { (int) lx, 76, 80, 30 }, Pal::white, lb); lx += textWidth (lb, l2) + 6.0f;
     text (g, l3, { (int) lx, 76, 80, 30 }, Pal::dim, lf);
 
+    // saida no REAPER
+    caps (g, TXT ("SAIDA NO REAPER"), { 470, 76, 122, 30 }, Pal::green, Justification::centredRight, 10.5f);
+
     // tamanho da janela
     text (g, "Tamanho", { W - M - 96 - 70, 76, 62, 30 }, Pal::grey, lf, Justification::centredRight);
 
@@ -731,7 +791,8 @@ void AGLEditor::paintMinimal (Graphics& g)
         panel (g, { x0, y0, pw, ph });
         dot (g, (float) x0 + 26.0f, (float) y0 + 30.0f, on ? Pal::cyan : Pal::dim, 7.0f);
         text (g, TXT ("1 · AUTO GAIN"), { x0 + 38, y0 + 18, 200, 24 }, on ? Pal::cyan : Pal::grey, AGLLookAndFeel::sans (13.5f, true));
-        text (g, "Arraste o knob ou use o scroll", { x0, y0 + 18, pw - 20, 24 }, Pal::dim, AGLLookAndFeel::sans (11.5f), Justification::centredRight);
+        text (g, locked() ? TXT ("Travado na SAIDA NO REAPER (no alto)") : TXT ("Arraste o knob ou use o scroll"),
+              { x0, y0 + 18, pw - 20, 24 }, locked() ? Pal::green : Pal::dim, AGLLookAndFeel::sans (11.5f), Justification::centredRight);
         caps (g, "TARGET LEVEL", { x0, y0 + 56, pw, 18 }, Pal::text, Justification::centred);
         valueUnit (g, fmt (proc.param ("target")), "dBFS", { x0, y0 + 226, pw, 40 }, AGLLookAndFeel::heavy (34.0f), Pal::white);
 
@@ -739,8 +800,11 @@ void AGLEditor::paintMinimal (Graphics& g)
         auto a = Rectangle<int> (x0 + 20, y0 + 290, bw, 100), b = Rectangle<int> (x0 + 20 + bw + 14, y0 + 290, bw, 100);
         for (auto r : { a, b }) { g.setColour (Pal::inner); g.fillRoundedRectangle (r.toFloat(), 10.0f); }
         caps (g, "ENTRADA", a.withHeight (20).translated (0, 14), Pal::text, Justification::centred);
-        text (g, fmt (proc.ag.inRmsDb.load()) + " RMS", a.withY (a.getY() + 36).withHeight (32), Pal::white, AGLLookAndFeel::heavy (24.0f), Justification::centred);
-        text (g, "pico " + fmt (proc.ag.inPeakDb.load()) + " dBFS", a.withY (a.getY() + 70).withHeight (18), Pal::grey, AGLLookAndFeel::sans (12.0f), Justification::centred);
+        const bool pk = locked();
+        text (g, pk ? fmt (proc.ag.inPeakDb.load()) + " pico" : fmt (proc.ag.inRmsDb.load()) + " RMS",
+              a.withY (a.getY() + 36).withHeight (32), Pal::white, AGLLookAndFeel::heavy (24.0f), Justification::centred);
+        text (g, pk ? "RMS " + fmt (proc.ag.inRmsDb.load()) + " dBFS" : "pico " + fmt (proc.ag.inPeakDb.load()) + " dBFS",
+              a.withY (a.getY() + 70).withHeight (18), Pal::grey, AGLLookAndFeel::sans (12.0f), Justification::centred);
         caps (g, "GANHO", b.withHeight (20).translated (0, 14), Pal::text, Justification::centred);
         text (g, fmt (proc.ag.gainDb.load(), 1, true) + " dB", b.withY (b.getY() + 36).withHeight (32), on ? Pal::green : Pal::grey, AGLLookAndFeel::heavy (24.0f), Justification::centred);
         text (g, detectionBox.getText(), b.withY (b.getY() + 70).withHeight (18), Pal::grey, AGLLookAndFeel::sans (12.0f), Justification::centred);
@@ -759,10 +823,14 @@ void AGLEditor::paintMinimal (Graphics& g)
         panel (g, { x0, y0, pw, ph });
         dot (g, (float) x0 + 26.0f, (float) y0 + 30.0f, on ? Pal::pink : Pal::dim, 7.0f);
         text (g, TXT ("2 · LIMITER"), { x0 + 38, y0 + 18, 200, 24 }, on ? Pal::pink : Pal::grey, AGLLookAndFeel::sans (13.5f, true));
-        text (g, "Duplo clique para resetar", { x0, y0 + 18, pw - 20, 24 }, Pal::dim, AGLLookAndFeel::sans (11.5f), Justification::centredRight);
-        caps (g, "THRESHOLD", { x0 + 130 - 80, y0 + 56, 160, 18 }, Pal::text, Justification::centred);
+        text (g, locked() ? TXT ("Travado na SAIDA NO REAPER (no alto)") : TXT ("Duplo clique para resetar"),
+              { x0, y0 + 18, pw - 20, 24 }, locked() ? Pal::green : Pal::dim, AGLLookAndFeel::sans (11.5f), Justification::centredRight);
+        caps (g, locked() ? "LIMITER TIRA" : "THRESHOLD", { x0 + 130 - 80, y0 + 56, 160, 18 }, Pal::text, Justification::centred);
         caps (g, "CEILING",   { x0 + 388 - 80, y0 + 56, 160, 18 }, Pal::text, Justification::centred);
-        valueUnit (g, fmt (proc.param ("threshold")), "dB",  { x0 + 130 - 100, y0 + 212, 200, 36 }, AGLLookAndFeel::heavy (26.0f), Pal::white);
+        if (locked())
+            valueUnit (g, fmt (-proc.param ("limDrive")), "dB", { x0 + 130 - 100, y0 + 212, 200, 36 }, AGLLookAndFeel::heavy (26.0f), Pal::pink);
+        else
+            valueUnit (g, fmt (proc.param ("threshold")), "dB",  { x0 + 130 - 100, y0 + 212, 200, 36 }, AGLLookAndFeel::heavy (26.0f), Pal::white);
         valueUnit (g, fmt (proc.param ("ceiling")),  "dBFS", { x0 + 388 - 100, y0 + 212, 200, 36 }, AGLLookAndFeel::heavy (26.0f), Pal::white);
 
         const float gr = on ? proc.lim.grDb.load() : 0.0f;

@@ -52,6 +52,7 @@ public:
         limRelCoef    = coefFor (50.0f);    // retorno da protecao de pico
         winLength = std::max (1, (int) (sr * 0.1));
         inMs = inPk = outMs = outPk = 0.0f;
+        spkHead = spkCount = spkWinN = 0; spkWinPk = 0.0f; smoothPkDb = -100.0f;
         limEnv = 1.0f;
         lastGainLin = fromDb (currentGainDb);
     }
@@ -138,6 +139,24 @@ public:
                 inMs = rmsCoef * inMs + (1.0f - rmsCoef) * sq;
                 inPk = std::max (pk, inPk * peakRelCoef);
 
+                // "Pico suave": pico tipico das ultimas janelas de 100 ms (ignora estalos isolados)
+                spkWinPk = std::max (spkWinPk, pk);
+                if (++spkWinN >= winLength)
+                {
+                    if (msToDb (inMs) >= p.gate)            // so conta quando tem sinal (fora do silencio)
+                    {
+                        spk[(size_t) spkHead] = toDb (spkWinPk);
+                        spkHead = (spkHead + 1) % (int) spk.size();
+                        spkCount = std::min (spkCount + 1, (int) spk.size());
+                        std::array<float, 30> tmp {};
+                        std::copy (spk.begin(), spk.begin() + spkCount, tmp.begin());
+                        const int k = (spkCount * 8) / 10;       // percentil 80
+                        std::nth_element (tmp.begin(), tmp.begin() + k, tmp.begin() + spkCount);
+                        smoothPkDb = tmp[(size_t) std::min (k, spkCount - 1)];
+                    }
+                    spkWinPk = 0.0f; spkWinN = 0;
+                }
+
                 if (analysing && analysisSamples < analysisTarget)
                 {
                     energySum += sq;
@@ -172,6 +191,7 @@ public:
                 {
                     case 0:  desired = p.target - pkDb;  break;
                     case 1:  desired = p.target - rmsDb; break;
+                    case 3:  desired = p.target - (spkCount > 0 ? smoothPkDb : pkDb); break;   // Pico suave
                     default: desired = std::min (p.target - rmsDb, p.ceiling - pkDb); break;
                 }
                 desired = std::clamp (desired, -p.maxCut, p.maxBoost);
@@ -250,6 +270,9 @@ private:
     float inMs = 0.0f, inPk = 0.0f, outMs = 0.0f, outPk = 0.0f;
     float currentGainDb = 0.0f, lastGainLin = 1.0f, limEnv = 1.0f;
     float rmsCoef = 0.0f, peakRelCoef = 0.0f, meterPeakCoef = 0.0f, limRelCoef = 0.0f;
+    std::array<float, 30> spk {};          // picos das ultimas 30 janelas de 100 ms (3 s)
+    int   spkHead = 0, spkCount = 0, spkWinN = 0;
+    float spkWinPk = 0.0f, smoothPkDb = -100.0f;
 
     std::atomic<float> pendingJumpDb { 0.0f };
     std::atomic<bool>  jumpRequested { false };

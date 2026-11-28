@@ -7,6 +7,7 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 static constexpr double PI = 3.14159265358979323846;
 static int failures = 0;
@@ -277,6 +278,39 @@ int main()
         }
         check (mx <= LimiterEngine::fromDb (-1.0f) + 1e-6f, "Cadeia Auto Gain -> Limiter: nada passa de -1 dBFS",
                f ("pico %.2f dBFS, ganho do Auto Gain %+.1f dB", dB (mx), ag.gainDb.load()));
+    }
+
+    // ---------- 10b. Saida travada: pico de saida = -12, Limiter tira ~3 dB (Pico suave) ----------
+    {
+        AutoGainEngine ag; ag.prepare (SR);
+        LimiterEngine lim; lim.prepare (SR);
+        AutoGainParams ap; ap.peakProtection = false; ap.detection = 3; ap.target = -12.0f + 3.0f;
+        ap.ceiling = -12.0f; ap.maxBoost = 24.0f; ap.gate = -50.0f;
+        LimiterParams lp; lp.threshold = -12.0f; lp.ceiling = -12.0f; lp.lookahead = 1;
+        std::vector<float> L (128), R (128); float mx = 0, blockGr = 0; size_t n = 0;
+        std::vector<float> grs;
+        for (int b = 0; b < (int) (SR * 30 / 128); ++b)
+        {
+            for (int i = 0; i < 128; ++i, ++n)
+            {
+                const double t = (double) n / SR;
+                const bool talk = std::fmod (t, 3.0) < 2.0;
+                float v = talk ? 0.03f * (float) std::sin (2 * PI * 180 * t) * (0.55f + 0.45f * (float) std::sin (2 * PI * 4.3 * t)) : 0.0f;
+                if (n % 250000 < 60) v += 0.6f;   // golpe no microfone
+                L[(size_t) i] = R[(size_t) i] = v;
+            }
+            float* ch[2] = { L.data(), R.data() };
+            ag.process (ch, 2, 128, ap);
+            lim.process (ch, 2, 128, lp);
+            blockGr = std::min (blockGr, lim.grDb.load());
+            if (b % 37 == 36) { if (n > SR * 12) grs.push_back (blockGr); blockGr = 0; }   // ~100 ms
+            if (n > SR * 2) for (float v : L) mx = std::max (mx, std::abs (v));
+        }
+        std::sort (grs.begin(), grs.end());
+        const float p10 = grs[grs.size() / 10];
+        check (mx <= LimiterEngine::fromDb (-12.0f) + 1e-6f && p10 < -2.0f && p10 > -4.5f,
+               "Saida travada -12 + Limiter tira 3 dB: pico nunca passa de -12 e o Limiter corta ~3 dB nos picos",
+               f ("pico de saida %.2f dBFS, atenuacao nos picos %.1f dB, ganho %+.1f dB", dB (mx), p10, ag.gainDb.load()));
     }
 
     // ---------- 11. CPU com 20 tracks ----------

@@ -36,7 +36,7 @@ APVTS::ParameterLayout AGLProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "target", 1 },   "Target Level",
                                                         NormalisableRange<float> (-48.0f, 0.0f, 0.5f), -18.0f, num ("dB", 1)));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "detection", 1 }, "Deteccao",
-                                                         StringArray { "Pico", "RMS", "Pico + RMS" }, 2));
+                                                         StringArray { "Pico", "RMS", "Pico + RMS", "Pico suave" }, 2));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "response", 1 },  "Resposta",
                                                          StringArray { "Lenta (ao vivo)", "Media", "Rapida" }, 0));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "maxBoost", 1 }, "Aumento maximo",
@@ -52,7 +52,7 @@ APVTS::ParameterLayout AGLProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "threshold", 1 }, "Threshold",
                                                         NormalisableRange<float> (-30.0f, 0.0f, 0.1f), -1.0f, num ("dB", 1)));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 },   "Ceiling",
-                                                        NormalisableRange<float> (-12.0f, 0.0f, 0.1f), -1.0f, num ("dB", 1)));
+                                                        NormalisableRange<float> (-30.0f, 0.0f, 0.1f), -1.0f, num ("dB", 1)));
     NormalisableRange<float> rel (1.0f, 1000.0f, 1.0f);
     rel.setSkewForCentre (100.0f);
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "release", 1 },   "Release", rel, 100.0f, num ("ms", 0)));
@@ -61,6 +61,13 @@ APVTS::ParameterLayout AGLProcessor::createLayout()
                                                          StringArray { "0 ms (ao vivo)", "1 ms", "3 ms", "5 ms" }, 1));
     p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { "truePeak", 1 },  "True Peak", false));
     p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { "link", 1 },      "Link", false));
+
+    // Saida no REAPER: um lugar so. Travada = o pico de saida fica exatamente neste valor.
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "outLevel", 1 }, "Saida no REAPER",
+                                                        NormalisableRange<float> (-30.0f, 0.0f, 0.5f), -12.0f, num ("dB", 1)));
+    p.push_back (std::make_unique<AudioParameterBool>  (ParameterID { "outLock", 1 },  "Saida travada", true));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "limDrive", 1 }, "Limiter tira",
+                                                        NormalisableRange<float> (0.0f, 12.0f, 0.5f), 3.0f, num ("dB", 1)));
 
     return { p.begin(), p.end() };
 }
@@ -86,6 +93,12 @@ AutoGainParams AGLProcessor::agParams() const
     p.active    = param ("active") > 0.5f && param ("agOn") > 0.5f;
     p.hold      = param ("hold") > 0.5f;
     p.peakProtection = false;                 // quem cuida do teto e o Limiter
+    if (param ("outLock") > 0.5f)             // Saida travada: pico de saida = outLevel
+    {
+        p.target    = std::min (0.0f, param ("outLevel") + param ("limDrive"));   // picos chegam X dB acima
+        p.ceiling   = param ("outLevel");
+        p.detection = 3;                      // Pico suave (o que o medidor do REAPER mostra, sem bombear)
+    }
     return p;
 }
 
@@ -99,6 +112,8 @@ LimiterParams AGLProcessor::limParams() const
     p.lookahead   = (int) param ("lookahead");
     p.truePeak    = param ("truePeak") > 0.5f;
     p.active      = param ("active") > 0.5f && param ("limOn") > 0.5f;
+    if (param ("outLock") > 0.5f)
+        p.threshold = p.ceiling = param ("outLevel");
     return p;
 }
 

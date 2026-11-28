@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AutoGainLimiter VERSION 1.1.1)
+project(AutoGainLimiter VERSION 1.2.0)
 
 # Auto Gain + Limiter by Augusto Souza
 # Pasta autogain/limiter: usa o motor do Auto Gain (../Source) e a fonte Inter (../Fonts)
@@ -20,7 +20,7 @@ FetchContent_MakeAvailable(JUCE)
 set(AG_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 juce_add_plugin(AutoGainLimiter
-    VERSION                   1.1.1
+    VERSION                   1.2.0
     COMPANY_NAME              "Augusto Souza"
     PLUGIN_MANUFACTURER_CODE  Augs
     PLUGIN_CODE               AgLm
