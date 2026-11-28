@@ -26,10 +26,14 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // Presets de fabrica (aparecem tambem na lista de presets do REAPER)
+    static constexpr int numPresets = 2;
+    static juce::String presetName (int i)  { return i == 1 ? "Voz ao vivo (-12, tira 3)" : "Padrao"; }
+    int getNumPrograms() override { return numPresets; }
+    int getCurrentProgram() override { return currentPreset; }
+    void setCurrentProgram (int i) override;
+    const juce::String getProgramName (int i) override { return presetName (i); }
+    int currentPreset = 0;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;

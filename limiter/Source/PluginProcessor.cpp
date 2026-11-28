@@ -117,6 +117,41 @@ LimiterParams AGLProcessor::limParams() const
     return p;
 }
 
+void AGLProcessor::setCurrentProgram (int i)
+{
+    i = juce::jlimit (0, numPresets - 1, i);
+    currentPreset = i;
+
+    auto set = [this] (const char* id, float v)
+    {
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+
+    // tudo no padrao primeiro
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            rp->setValueNotifyingHost (rp->getDefaultValue());
+
+    if (i == 1)   // Voz ao vivo: pico de saida -12 no REAPER, Limiter tira 3 dB
+    {
+        set ("outLock", 1.0f);
+        set ("outLevel", -12.0f);
+        set ("limDrive", 3.0f);
+        set ("target", -9.0f);
+        set ("threshold", -12.0f);
+        set ("ceiling", -12.0f);
+        set ("detection", 3.0f);       // Pico suave
+        set ("response", 0.0f);        // Lenta (ao vivo)
+        set ("gate", -50.0f);
+        set ("maxBoost", 18.0f);
+        set ("maxCut", 24.0f);
+        set ("lookahead", 1.0f);       // 1 ms
+        set ("autoRelease", 1.0f);
+        set ("truePeak", 0.0f);
+    }
+}
+
 int AGLProcessor::wantedLatency() const
 {
     const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
@@ -188,6 +223,7 @@ void AGLProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("uiTab", uiTab.load(), nullptr);
     state.setProperty ("uiZoom", uiZoom.load(), nullptr);
+    state.setProperty ("preset", currentPreset, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -200,6 +236,7 @@ void AGLProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto state = juce::ValueTree::fromXml (*xml);
             uiTab.store ((int) state.getProperty ("uiTab", 0));
             uiZoom.store ((int) state.getProperty ("uiZoom", 100));
+            currentPreset = juce::jlimit (0, numPresets - 1, (int) state.getProperty ("preset", 0));
             apvts.replaceState (state);
         }
 }

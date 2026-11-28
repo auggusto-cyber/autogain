@@ -123,7 +123,7 @@ private:
 
     int currentTab = 0;
     float hostScale = 1.0f, userZoom = 1.0f;
-    juce::ComboBox zoomBox;
+    juce::ComboBox zoomBox, presetBox;
     juce::Slider outField, driveKnob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveKnobAtt;
     juce::TextButton outLockButton { "TRAVADA" };

@@ -480,6 +480,13 @@ AGLEditor::AGLEditor (AGLProcessor& p) : AudioProcessorEditor (&p), proc (p)
     outLockAtt = std::make_unique<ButtonAtt> (st, "outLock", outLockButton);
     outLockButton.onClick = [this] { syncOutput(); };
 
+    // Presets
+    for (int i = 0; i < AGLProcessor::numPresets; ++i)
+        presetBox.addItem (AGLProcessor::presetName (i), i + 1);
+    presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
+    presetBox.onChange = [this] { proc.setCurrentProgram (presetBox.getSelectedId() - 1); syncOutput(); };
+    addAndMakeVisible (presetBox);
+
     // Tamanho da janela (zoom)
     for (int z : { 75, 90, 100, 110, 125, 150 })
         zoomBox.addItem (String (z) + "%", z);
@@ -641,6 +648,8 @@ void AGLEditor::timerCallback()
     limPill.setButtonText (String ("LIMITER ")   + (limPill.getToggleState() ? "ON" : "OFF"));
     powerButton.setButtonText (powerButton.getToggleState() ? "ON" : "OFF");
     simButton.setToggleState (proc.simulate.load(), dontSendNotification);
+    if (presetBox.getSelectedId() != proc.getCurrentProgram() + 1)
+        presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
     simButton.setButtonText (simButton.getToggleState() ? TXT ("Simulando...") : TXT ("Simular Audio"));
     autoRelButton.setButtonText (autoRelButton.getToggleState() ? "AUTO" : "MANUAL");
     if (locked() != ! targetKnob.isEnabled()
@@ -662,6 +671,7 @@ void AGLEditor::resized()
     powerButton.setBounds (386, 76, 62, 30);
     zoomBox.setBounds (W - M - 96, 76, 96, 30);
     outField.setBounds      (598, 76, 96, 30);
+    presetBox.setBounds     (398, 28, 236, 28);
     outLockButton.setBounds (702, 76, 104, 30);
 
     const int tw = (W - 2 * M - 8) / 3;
@@ -758,6 +768,9 @@ void AGLEditor::paintHeader (Graphics& g)
     text (g, l1, { (int) lx, 76, 80, 30 }, Pal::grey, lf); lx += textWidth (lf, l1) + 6.0f;
     text (g, l2, { (int) lx, 76, 80, 30 }, Pal::white, lb); lx += textWidth (lb, l2) + 6.0f;
     text (g, l3, { (int) lx, 76, 80, 30 }, Pal::dim, lf);
+
+    // preset
+    caps (g, "PRESET", { 330, 28, 60, 28 }, Pal::grey, Justification::centredRight, 10.5f);
 
     // saida no REAPER
     caps (g, TXT ("SAIDA NO REAPER"), { 470, 76, 122, 30 }, Pal::green, Justification::centredRight, 10.5f);

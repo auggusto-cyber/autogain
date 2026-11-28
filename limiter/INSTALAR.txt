@@ -51,6 +51,14 @@ A CADEIA (topo da janela)
                        para ver o plugin funcionando sem microfone.
                        ATENCAO: desligue antes do culto! (sempre abre desligado)
   Latencia ........... mostra o atraso atual do plugin
+  PRESET ............. "Voz ao vivo (-12, tira 3)": saida travada em -12, Limiter
+                       tira 3 dB, Pico suave, Resposta Lenta, Gate -50,
+                       Aumento max 18 dB, Lookahead 1 ms, Release Auto.
+                       "Padrao" volta tudo ao inicial. Tambem aparece na lista
+                       de presets do REAPER.
+                       O plugin le o sinal ANTES do fader (pre-fader). O medidor
+                       do canal no REAPER mostra DEPOIS do fader: com o fader
+                       em 0 dB ele marca exatamente a SAIDA NO REAPER.
   SAIDA NO REAPER .... o pico que voce quer ver no medidor do REAPER (ex.: -12).
                        Com TRAVADA ligada, o plugin entrega exatamente esse pico:
                        Target, Threshold e Ceiling seguem esse valor e a Deteccao
